@@ -1,1 +1,1 @@
-# final-project-IPSD
+Folder untuk proses pengambilan data dari API menggunakan Google Colab.
