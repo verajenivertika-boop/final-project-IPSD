@@ -56,4 +56,14 @@ Seluruh anggota kelompok berkontribusi dalam perancangan arsitektur, pengujian k
 
 ## Project Status
 
-Tahap persiapan repository. Implementasi pipeline ETL, database, dan dashboard akan dilakukan secara bertahap.
+- [x] Repository structure created.
+- [x] API ingestion using USGS Earthquake API.
+- [x] UTC time-window extraction and pagination.
+- [x] Data normalization and quality validation.
+- [x] Valid and rejected data exported to CSV.
+- [ ] PySpark data processing.
+- [ ] Supabase PostgreSQL integration.
+- [ ] Streamlit dashboard development.
+- [ ] Cloud deployment and final testing.
+
+Project development is in progress. Each team member is responsible for completing their assigned components.
