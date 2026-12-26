@@ -4,25 +4,23 @@ import pandas as pd
 import plotly.express as px
 from supabase import create_client
 
-# =====================================================
-# 1. KONFIGURASI
-# =====================================================
-
 st.set_page_config(
-    page_title="Earthquake Data Platform",
+    page_title="Earthquake Dashboard",
     page_icon="🌍",
     layout="wide"
 )
 
-# =====================================================
-# 2. KONEKSI SUPABASE
-# =====================================================
+st.title("🌍 Global Earthquake Dashboard")
+st.caption("USGS Earthquake Data | 1–12 December 2026")
+
+# =========================
+# SUPABASE CONNECTION
+# =========================
 
 @st.cache_data(ttl=300)
 def load_data():
     url = st.secrets["SUPABASE_URL"]
     key = st.secrets["SUPABASE_KEY"]
-
     supabase = create_client(url, key)
 
     rows = []
@@ -39,6 +37,10 @@ def load_data():
         )
 
         batch = response.data
+
+        if not batch:
+            break
+
         rows.extend(batch)
 
         if len(batch) < batch_size:
@@ -46,385 +48,56 @@ def load_data():
 
         start += batch_size
 
-    data = pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
 
-    if data.empty:
-        return data
+    if df.empty:
+        return df
 
-    data["time"] = pd.to_datetime(
-        data["event_time"], utc=True
+    # Convert columns
+    df["time"] = pd.to_datetime(
+        df["event_time"],
+        format="ISO8601",
+        utc=True,
+        errors="coerce"
     )
 
-    data["depth"] = data["depth_km"]
-    data["country"] = data["location"].fillna("Unknown")
-    data["alert"] = data["alert"].fillna("unknown")
-    data["magnitude_category"] = data["magnitude_tier"]
-    data["depth_category"] = data["depth_zone"]
-
-    return data
-
-
-try:
-    df = load_data()
-except Exception as e:
-    st.error("Gagal mengambil data dari Supabase.")
-    st.code(str(e))
-    st.stop()
-
-if df.empty:
-    st.warning("Belum ada data gempa di database.")
-    st.stop()
-
-# =====================================================
-# 3. HEADER
-# =====================================================
-
-st.title("🌍 Earthquake Data Platform")
-
-st.markdown(
-    "Dashboard pemantauan dan visualisasi data "
-    "kejadian gempa bumi berbasis cloud data platform."
-)
-
-st.success(
-    f"Terhubung dengan Supabase — {len(df):,} data gempa berhasil dimuat."
-)
-
-st.divider()
-
-# =====================================================
-# 4. SIDEBAR FILTER
-# =====================================================
-
-st.sidebar.title("🔎 Filter Data")
-st.sidebar.caption("Gunakan filter untuk mengeksplorasi data.")
-
-min_date = df["time"].min().date()
-max_date = df["time"].max().date()
-
-date_range = st.sidebar.date_input(
-    "Rentang tanggal UTC",
-    value=(min_date, max_date),
-    min_value=min_date,
-    max_value=max_date
-)
-
-if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
-    start_date, end_date = date_range
-else:
-    start_date, end_date = min_date, max_date
-
-locations = sorted(df["country"].dropna().unique())
-
-locations_selected = st.sidebar.multiselect(
-    "Negara / Wilayah",
-    options=locations,
-    default=locations
-)
-
-magnitude_range = st.sidebar.slider(
-    "Rentang magnitude",
-    min_value=0.0,
-    max_value=10.0,
-    value=(
-        float(df["magnitude"].min()),
-        float(df["magnitude"].max())
-    ),
-    step=0.1
-)
-
-magnitude_options = [
-    "Minor", "Light", "Moderate", "Strong"
-]
-
-magnitude_categories = st.sidebar.multiselect(
-    "Kategori magnitude",
-    options=magnitude_options,
-    default=magnitude_options
-)
-
-depth_options = ["Shallow", "Intermediate", "Deep"]
-
-depth_categories = st.sidebar.multiselect(
-    "Kategori kedalaman",
-    options=depth_options,
-    default=depth_options
-)
-
-tsunami_filter = st.sidebar.selectbox(
-    "Status tsunami",
-    options=["Semua", "Ya", "Tidak"]
-)
-
-alert_options = sorted(df["alert"].dropna().unique())
-
-alert_filter = st.sidebar.multiselect(
-    "Alert",
-    options=alert_options,
-    default=alert_options
-)
-
-# =====================================================
-# 5. FILTER DATA
-# =====================================================
-
-filtered_df = df.copy()
-
-filtered_df = filtered_df[
-    (filtered_df["time"].dt.date >= start_date)
-    & (filtered_df["time"].dt.date <= end_date)
-]
-
-filtered_df = filtered_df[
-    filtered_df["country"].isin(locations_selected)
-]
-
-filtered_df = filtered_df[
-    (filtered_df["magnitude"] >= magnitude_range[0])
-    & (filtered_df["magnitude"] <= magnitude_range[1])
-]
-
-filtered_df = filtered_df[
-    filtered_df["magnitude_category"].isin(magnitude_categories)
-]
-
-filtered_df = filtered_df[
-    filtered_df["depth_category"].isin(depth_categories)
-]
-
-if tsunami_filter == "Ya":
-    filtered_df = filtered_df[filtered_df["tsunami"] == 1]
-elif tsunami_filter == "Tidak":
-    filtered_df = filtered_df[filtered_df["tsunami"] == 0]
-
-filtered_df = filtered_df[
-    filtered_df["alert"].isin(alert_filter)
-]
-
-# =====================================================
-# 6. KPI
-# =====================================================
-
-st.subheader("📊 Ringkasan Data")
-
-col1, col2, col3, col4 = st.columns(4)
-
-with col1:
-    st.metric("Total Data Terfilter", f"{len(filtered_df):,}")
-
-with col2:
-    st.metric("Total Data Database", f"{len(df):,}")
-
-with col3:
-    average = (
-        filtered_df["magnitude"].mean()
-        if not filtered_df.empty else 0
-    )
-    st.metric("Rata-rata Magnitude", f"{average:.2f}")
-
-with col4:
-    tsunami_count = int(
-        (filtered_df["tsunami"] == 1).sum()
-    )
-    st.metric("Potensi Tsunami", f"{tsunami_count:,}")
-
-st.divider()
-
-# =====================================================
-# 7. TREN GEMPA
-# =====================================================
-
-st.subheader("📈 Tren Kejadian Gempa")
-
-if not filtered_df.empty:
-    trend_data = (
-        filtered_df.assign(
-            date=filtered_df["time"].dt.strftime("%Y-%m-%d")
-        )
-        .groupby("date")
-        .size()
-        .reset_index(name="total")
+    df["magnitude"] = pd.to_numeric(
+        df["magnitude"], errors="coerce"
     )
 
-    fig_trend = px.line(
-        trend_data,
-        x="date",
-        y="total",
-        markers=True,
-        title="Jumlah Kejadian Berdasarkan Tanggal UTC",
-        labels={
-            "date": "Tanggal UTC",
-            "total": "Jumlah Kejadian"
-        }
+    df["depth"] = pd.to_numeric(
+        df["depth_km"], errors="coerce"
     )
 
-    st.plotly_chart(fig_trend, use_container_width=True)
-else:
-    st.info("Tidak ada data yang sesuai dengan filter.")
-
-# =====================================================
-# 8. DISTRIBUSI MAGNITUDE DAN DEPTH
-# =====================================================
-
-st.subheader("📉 Distribusi Magnitude dan Depth")
-
-col1, col2 = st.columns(2)
-
-with col1:
-    if not filtered_df.empty:
-        fig_magnitude = px.histogram(
-            filtered_df,
-            x="magnitude",
-            nbins=20,
-            title="Distribusi Magnitude"
-        )
-        st.plotly_chart(fig_magnitude, use_container_width=True)
-    else:
-        st.info("Tidak ada data magnitude.")
-
-with col2:
-    if not filtered_df.empty:
-        fig_depth = px.histogram(
-            filtered_df,
-            x="depth",
-            nbins=20,
-            title="Distribusi Kedalaman Gempa",
-            labels={"depth": "Depth (km)"}
-        )
-        st.plotly_chart(fig_depth, use_container_width=True)
-    else:
-        st.info("Tidak ada data depth.")
-
-# =====================================================
-# 9. WILAYAH
-# =====================================================
-
-st.subheader("🌎 Wilayah dengan Kejadian Terbanyak")
-
-if not filtered_df.empty:
-    region_data = (
-        filtered_df.groupby("country")
-        .size()
-        .reset_index(name="total")
-        .sort_values("total", ascending=False)
+    df["latitude"] = pd.to_numeric(
+        df["latitude"], errors="coerce"
     )
 
-    fig_region = px.bar(
-        region_data,
-        x="country",
-        y="total",
-        text="total",
-        title="Jumlah Kejadian per Wilayah",
-        labels={
-            "country": "Wilayah",
-            "total": "Jumlah Kejadian"
-        }
+    df["longitude"] = pd.to_numeric(
+        df["longitude"], errors="coerce"
     )
 
-    st.plotly_chart(fig_region, use_container_width=True)
-else:
-    st.info("Tidak ada data wilayah.")
+    df["tsunami"] = pd.to_numeric(
+        df["tsunami"], errors="coerce"
+    ).fillna(0)
 
-# =====================================================
-# 10. PETA EPICENTER
-# =====================================================
+    df["country"] = df["location"].fillna("Unknown")
+    df["alert"] = df["alert"].fillna("Unknown")
+    df["magnitude_category"] = df["magnitude_tier"].fillna("Unknown")
+    df["depth_category"] = df["depth_zone"].fillna("Unknown")
 
-st.subheader("🗺️ Peta Persebaran Epicenter")
+    df = df.dropna(subset=["time", "magnitude", "latitude", "longitude"])
 
-map_data = filtered_df.dropna(
-    subset=["latitude", "longitude"]
-)
+    return df
 
-if not map_data.empty:
-    fig_map = px.scatter_geo(
-        map_data,
-        lat="latitude",
-        lon="longitude",
-        color="magnitude",
-        size="magnitude",
-        hover_name="country",
-        hover_data={
-            "magnitude": True,
-            "depth": True,
-            "time": True,
-            "latitude": False,
-            "longitude": False
-        },
-        color_continuous_scale="Turbo",
-        projection="natural earth",
-        title="Lokasi Epicenter Gempa"
-    )
 
-    fig_map.update_geos(
-        showland=True,
-        showcountries=True,
-        showocean=True,
-        oceancolor="LightBlue"
-    )
+@st.cache_data(ttl=300)
+def load_audit():
+    url = st.secrets["SUPABASE_URL"]
+    key = st.secrets["SUPABASE_KEY"]
+    supabase = create_client(url, key)
 
-    st.plotly_chart(fig_map, use_container_width=True)
-else:
-    st.info("Tidak ada lokasi yang dapat ditampilkan.")
-
-# =====================================================
-# 11. DATA EXPLORER
-# =====================================================
-
-st.subheader("📋 Data Explorer")
-
-search_text = st.text_input(
-    "Cari wilayah",
-    placeholder="Contoh: Indonesia"
-)
-
-explorer_df = filtered_df.copy()
-
-if search_text:
-    explorer_df = explorer_df[
-        explorer_df["country"].str.contains(
-            search_text,
-            case=False,
-            na=False
-        )
-    ]
-
-display_columns = [
-    "event_id",
-    "time",
-    "country",
-    "magnitude",
-    "depth",
-    "magnitude_category",
-    "depth_category",
-    "tsunami",
-    "alert"
-]
-
-st.dataframe(
-    explorer_df[display_columns],
-    use_container_width=True,
-    hide_index=True
-)
-
-st.caption(
-    f"Menampilkan {len(explorer_df):,} dari "
-    f"{len(filtered_df):,} data setelah filter."
-)
-
-# =====================================================
-# 12. PIPELINE RUN HISTORY
-# =====================================================
-
-st.divider()
-st.subheader("⚙️ Pipeline Run History")
-
-try:
-    supabase = create_client(
-        st.secrets["SUPABASE_URL"],
-        st.secrets["SUPABASE_KEY"]
-    )
-
-    audit_response = (
+    response = (
         supabase.table("etl_audit")
         .select("*")
         .order("executed_at", desc=True)
@@ -432,9 +105,376 @@ try:
         .execute()
     )
 
-    audit_df = pd.DataFrame(audit_response.data)
+    return pd.DataFrame(response.data)
+
+
+# =========================
+# LOAD DATA
+# =========================
+
+try:
+    df = load_data()
+
+    if df.empty:
+        st.warning("Tidak ada data gempa yang ditemukan.")
+        st.stop()
+
+except Exception as e:
+    st.error("Gagal mengambil data dari Supabase.")
+    st.code(str(e))
+    st.stop()
+
+
+# =========================
+# SIDEBAR FILTER
+# =========================
+
+st.sidebar.header("Filter Data")
+
+min_date = df["time"].min().date()
+max_date = df["time"].max().date()
+
+date_range = st.sidebar.date_input(
+    "Tanggal kejadian",
+    value=(min_date, max_date),
+    min_value=min_date,
+    max_value=max_date
+)
+
+filtered = df.copy()
+
+if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+    start_date, end_date = date_range
+
+    filtered = filtered[
+        (filtered["time"].dt.date >= start_date) &
+        (filtered["time"].dt.date <= end_date)
+    ]
+
+min_mag = float(filtered["magnitude"].min())
+max_mag = float(filtered["magnitude"].max())
+
+if min_mag == max_mag:
+    mag_range = (min_mag, max_mag)
+else:
+    mag_range = st.sidebar.slider(
+        "Rentang magnitudo",
+        min_value=min_mag,
+        max_value=max_mag,
+        value=(min_mag, max_mag)
+    )
+
+filtered = filtered[
+    (filtered["magnitude"] >= mag_range[0]) &
+    (filtered["magnitude"] <= mag_range[1])
+]
+
+categories = sorted(
+    filtered["magnitude_category"].dropna().unique().tolist()
+)
+
+selected_categories = st.sidebar.multiselect(
+    "Kategori magnitudo",
+    categories,
+    default=categories
+)
+
+filtered = filtered[
+    filtered["magnitude_category"].isin(selected_categories)
+]
+
+depth_categories = sorted(
+    filtered["depth_category"].dropna().unique().tolist()
+)
+
+selected_depth = st.sidebar.multiselect(
+    "Zona kedalaman",
+    depth_categories,
+    default=depth_categories
+)
+
+filtered = filtered[
+    filtered["depth_category"].isin(selected_depth)
+]
+
+tsunami_filter = st.sidebar.selectbox(
+    "Status tsunami",
+    ["Semua", "Ya", "Tidak"]
+)
+
+if tsunami_filter == "Ya":
+    filtered = filtered[filtered["tsunami"] == 1]
+elif tsunami_filter == "Tidak":
+    filtered = filtered[filtered["tsunami"] == 0]
+
+
+# =========================
+# KPI
+# =========================
+
+st.header("Ringkasan Data")
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric(
+    "Total Gempa",
+    f"{len(filtered):,}"
+)
+
+col2.metric(
+    "Rata-rata Magnitudo",
+    f"{filtered['magnitude'].mean():.2f}"
+)
+
+col3.metric(
+    "Magnitudo Maksimum",
+    f"{filtered['magnitude'].max():.2f}"
+)
+
+col4.metric(
+    "Gempa Pemicu Tsunami",
+    int((filtered["tsunami"] == 1).sum())
+)
+
+st.divider()
+
+
+# =========================
+# TIME TREND
+# =========================
+
+st.subheader("Tren Kejadian Gempa")
+
+daily = (
+    filtered.assign(date=filtered["time"].dt.date)
+    .groupby("date")
+    .size()
+    .reset_index(name="total_earthquakes")
+)
+
+if not daily.empty:
+    fig = px.line(
+        daily,
+        x="date",
+        y="total_earthquakes",
+        markers=True,
+        title="Jumlah Gempa per Hari"
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+st.divider()
+
+
+# =========================
+# MAGNITUDE ANALYSIS
+# =========================
+
+left, right = st.columns(2)
+
+with left:
+    st.subheader("Distribusi Magnitudo")
+
+    fig = px.histogram(
+        filtered,
+        x="magnitude",
+        nbins=25,
+        title="Distribusi Magnitudo Gempa"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+with right:
+    st.subheader("Kategori Magnitudo")
+
+    mag_summary = (
+        filtered["magnitude_category"]
+        .value_counts()
+        .reset_index()
+    )
+
+    mag_summary.columns = [
+        "category",
+        "total"
+    ]
+
+    fig = px.bar(
+        mag_summary,
+        x="category",
+        y="total",
+        color="category",
+        title="Jumlah Gempa berdasarkan Kategori"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+st.divider()
+
+
+# =========================
+# DEPTH ANALYSIS
+# =========================
+
+left, right = st.columns(2)
+
+with left:
+    st.subheader("Distribusi Kedalaman")
+
+    fig = px.histogram(
+        filtered,
+        x="depth",
+        nbins=25,
+        title="Distribusi Kedalaman Gempa"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+with right:
+    st.subheader("Zona Kedalaman")
+
+    depth_summary = (
+        filtered["depth_category"]
+        .value_counts()
+        .reset_index()
+    )
+
+    depth_summary.columns = [
+        "depth_zone",
+        "total"
+    ]
+
+    fig = px.pie(
+        depth_summary,
+        names="depth_zone",
+        values="total",
+        title="Proporsi Zona Kedalaman"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+st.divider()
+
+# =========================
+# EARTHQUAKE MAP
+# =========================
+
+st.subheader("Peta Persebaran Gempa")
+
+map_df = filtered.copy()
+
+map_df["latitude"] = pd.to_numeric(
+    map_df["latitude"], errors="coerce"
+)
+
+map_df["longitude"] = pd.to_numeric(
+    map_df["longitude"], errors="coerce"
+)
+
+map_df["magnitude"] = pd.to_numeric(
+    map_df["magnitude"], errors="coerce"
+)
+
+map_df = map_df.dropna(
+    subset=["latitude", "longitude", "magnitude"]
+)
+
+map_df = map_df[
+    map_df["latitude"].between(-90, 90) &
+    map_df["longitude"].between(-180, 180)
+]
+
+if not map_df.empty:
+    # Ukuran titik dibuat positif
+    map_df["map_size"] = map_df["magnitude"].clip(lower=0.1)
+
+    fig = px.scatter_geo(
+        map_df,
+        lat="latitude",
+        lon="longitude",
+        color="magnitude",
+        size="map_size",
+        size_max=12,
+        hover_name="country",
+        hover_data=["magnitude", "depth", "time"],
+        color_continuous_scale="YlOrRd",
+        title="Lokasi Episentrum Gempa"
+    )
+
+    fig.update_geos(
+        showland=True,
+        showcountries=True,
+        showocean=True
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+else:
+    st.warning("Tidak ada koordinat gempa yang valid untuk ditampilkan.")
+
+
+
+# =========================
+# DATA EXPLORER
+# =========================
+
+st.subheader("Data Gempa")
+
+search = st.text_input(
+    "Cari lokasi gempa"
+)
+
+display_df = filtered.copy()
+
+if search:
+    display_df = display_df[
+        display_df["country"].str.contains(
+            search,
+            case=False,
+            na=False
+        )
+    ]
+
+columns_to_show = [
+    "event_id",
+    "time",
+    "magnitude",
+    "country",
+    "depth",
+    "latitude",
+    "longitude",
+    "tsunami",
+    "alert",
+    "magnitude_category",
+    "depth_category"
+]
+
+st.dataframe(
+    display_df[columns_to_show],
+    use_container_width=True,
+    hide_index=True
+)
+
+csv = display_df[columns_to_show].to_csv(index=False).encode("utf-8")
+
+st.download_button(
+    "Download Data CSV",
+    data=csv,
+    file_name="earthquake_data.csv",
+    mime="text/csv"
+)
+
+st.divider()
+
+# =========================
+# PIPELINE AUDIT
+# =========================
+
+st.subheader("Riwayat Pipeline ETL")
+
+try:
+    audit_df = load_audit()
 
     if not audit_df.empty:
+        st.success(f"Berhasil memuat {len(audit_df)} riwayat pipeline.")
+
         st.dataframe(
             audit_df,
             use_container_width=True,
@@ -444,21 +484,12 @@ try:
         st.info("Belum ada riwayat pipeline.")
 
 except Exception as e:
-    st.warning("Riwayat pipeline belum dapat dimuat.")
-    st.caption(str(e))
-
-# =====================================================
-# 13. FOOTER
-# =====================================================
-
-st.divider()
+    st.error("Gagal mengambil riwayat pipeline.")
+    st.code(str(e))
 
 st.caption(
-    "Time-Windowed Cloud Data Platform | "
-    "Dashboard & Cloud Deployment Engineer | Member 3"
+    "Data source: USGS Earthquake API | "
+    "Database: Supabase PostgreSQL | "
+    "Dashboard: Streamlit"
 )
 
-st.caption(
-    "Data bersumber dari USGS Earthquake API "
-    "dan disimpan melalui Supabase."
-)
