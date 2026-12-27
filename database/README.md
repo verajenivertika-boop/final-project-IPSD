@@ -18,3 +18,7 @@ Folder ini digunakan untuk menyimpan struktur database dan pengelolaan data meng
 ## Penanggung Jawab
 
 Member 2 – Spark & Warehouse Engineer.
+## Catatan Audit (Member 2)
+- Tabel aktif di notebook memakai `earthquake_facts` dan `etl_audit`, beda dari PDF (`earthquakes_clean` & `earthquakes_summary`).
+- Project ref di notebook `zwvcgdculxxnkdndbazd`, sedangkan project lain di akun `jsoguakrswgnfvbwojtt` berisi skema lama.
+- Input dari `ingestion/usgs_raw_data.csv` (4.791 raw -> 4.694 clean, 97 rejected).
