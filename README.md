@@ -62,7 +62,7 @@ Seluruh anggota kelompok berkontribusi dalam perancangan arsitektur, pengujian k
 - [x] Data normalization and quality validation.
 - [x] Valid and rejected data exported to CSV.
 - [ ] PySpark data processing.
-- [ ] Supabase PostgreSQL integration.
+- [x] Supabase PostgreSQL integration.
 - [ ] Streamlit dashboard development.
 - [ ] Cloud deployment and final testing.
 
